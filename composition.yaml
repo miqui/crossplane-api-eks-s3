@@ -1,0 +1,592 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: restapi-on-eks-with-s3
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.org/v1alpha1
+    kind: XRestAPI
+  writeConnectionSecretsToNamespace: crossplane-system
+  mode: Pipeline
+  pipeline:
+    - step: patch-and-transform
+      functionRef:
+        name: function-patch-and-transform
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: vpc
+            base:
+              apiVersion: ec2.aws.crossplane.io/v1beta1
+              kind: VPC
+              metadata:
+                labels:
+                  network.platform.example.org/type: restapi
+              spec:
+                forProvider:
+                  cidrBlock: 10.0.0.0/16
+                  enableDnsHostNames: true
+                  enableDnsSupport: true
+                  instanceTenancy: default
+                  tags:
+                    - key: Name
+                      value: placeholder
+                    - key: ManagedBy
+                      value: crossplane
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.region
+                toFieldPath: spec.forProvider.region
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-vpc"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-vpc"
+                toFieldPath: spec.forProvider.tags[0].value
+
+          - name: subnet-a
+            base:
+              apiVersion: ec2.aws.crossplane.io/v1beta1
+              kind: Subnet
+              metadata:
+                labels:
+                  network.platform.example.org/type: restapi
+              spec:
+                forProvider:
+                  cidrBlock: 10.0.1.0/24
+                  availabilityZone: us-east-1a
+                  mapPublicIPOnLaunch: true
+                  vpcIdSelector:
+                    matchControllerRef: true
+                  tags:
+                    - key: Name
+                      value: placeholder
+                    - key: kubernetes.io/role/elb
+                      value: "1"
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.region
+                toFieldPath: spec.forProvider.region
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.region
+                string:
+                  fmt: "%sa"
+                toFieldPath: spec.forProvider.availabilityZone
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-subnet-a"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-subnet-a"
+                toFieldPath: spec.forProvider.tags[0].value
+
+          - name: subnet-b
+            base:
+              apiVersion: ec2.aws.crossplane.io/v1beta1
+              kind: Subnet
+              metadata:
+                labels:
+                  network.platform.example.org/type: restapi
+              spec:
+                forProvider:
+                  cidrBlock: 10.0.2.0/24
+                  availabilityZone: us-east-1b
+                  mapPublicIPOnLaunch: true
+                  vpcIdSelector:
+                    matchControllerRef: true
+                  tags:
+                    - key: Name
+                      value: placeholder
+                    - key: kubernetes.io/role/elb
+                      value: "1"
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.region
+                toFieldPath: spec.forProvider.region
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.region
+                string:
+                  fmt: "%sb"
+                toFieldPath: spec.forProvider.availabilityZone
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-subnet-b"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-subnet-b"
+                toFieldPath: spec.forProvider.tags[0].value
+
+          - name: eks-cluster-role
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: Role
+              metadata:
+                labels:
+                  iam.platform.example.org/role: eks-cluster
+              spec:
+                forProvider:
+                  assumeRolePolicyDocument: |
+                    {
+                      "Version": "2012-10-17",
+                      "Statement": [
+                        {
+                          "Effect": "Allow",
+                          "Principal": {
+                            "Service": "eks.amazonaws.com"
+                          },
+                          "Action": "sts:AssumeRole"
+                        }
+                      ]
+                    }
+                  tags:
+                    - key: Name
+                      value: placeholder
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-eks-cluster-role"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-eks-cluster-role"
+                toFieldPath: spec.forProvider.tags[0].value
+
+          - name: eks-cluster-role-policy
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: RolePolicyAttachment
+              spec:
+                forProvider:
+                  policyArn: arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+                  roleNameSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: eks-cluster
+                providerConfigRef:
+                  name: default
+
+          - name: eks-cluster
+            base:
+              apiVersion: eks.aws.crossplane.io/v1beta1
+              kind: Cluster
+              metadata:
+                labels:
+                  eks.platform.example.org/cluster: restapi
+              spec:
+                forProvider:
+                  version: "1.29"
+                  roleArnSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: eks-cluster
+                  resourcesVpcConfig:
+                    endpointPrivateAccess: false
+                    endpointPublicAccess: true
+                    subnetIdSelector:
+                      matchLabels:
+                        network.platform.example.org/type: restapi
+                  tags:
+                    Name: placeholder
+                    ManagedBy: crossplane
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.region
+                toFieldPath: spec.forProvider.region
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-eks-cluster"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-eks-cluster"
+                toFieldPath: spec.forProvider.tags.Name
+              - type: ToCompositeFieldPath
+                fromFieldPath: metadata.annotations[crossplane.io/external-name]
+                toFieldPath: status.clusterName
+            connectionDetails:
+              - name: clusterName
+                fromFieldPath: metadata.annotations[crossplane.io/external-name]
+
+          - name: eks-node-role
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: Role
+              metadata:
+                labels:
+                  iam.platform.example.org/role: eks-nodegroup
+              spec:
+                forProvider:
+                  assumeRolePolicyDocument: |
+                    {
+                      "Version": "2012-10-17",
+                      "Statement": [
+                        {
+                          "Effect": "Allow",
+                          "Principal": {
+                            "Service": "ec2.amazonaws.com"
+                          },
+                          "Action": "sts:AssumeRole"
+                        }
+                      ]
+                    }
+                  tags:
+                    - key: Name
+                      value: placeholder
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-eks-node-role"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-eks-node-role"
+                toFieldPath: spec.forProvider.tags[0].value
+
+          - name: eks-node-role-worker-policy
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: RolePolicyAttachment
+              spec:
+                forProvider:
+                  policyArn: arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+                  roleNameSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: eks-nodegroup
+                providerConfigRef:
+                  name: default
+
+          - name: eks-node-role-cni-policy
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: RolePolicyAttachment
+              spec:
+                forProvider:
+                  policyArn: arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+                  roleNameSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: eks-nodegroup
+                providerConfigRef:
+                  name: default
+
+          - name: eks-node-role-ecr-policy
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: RolePolicyAttachment
+              spec:
+                forProvider:
+                  policyArn: arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+                  roleNameSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: eks-nodegroup
+                providerConfigRef:
+                  name: default
+
+          - name: eks-nodegroup
+            base:
+              apiVersion: eks.aws.crossplane.io/v1alpha1
+              kind: NodeGroup
+              spec:
+                forProvider:
+                  amiType: AL2_x86_64
+                  capacityType: ON_DEMAND
+                  clusterNameSelector:
+                    matchControllerRef: true
+                  diskSize: 20
+                  instanceTypes:
+                    - t3.medium
+                  nodeRoleSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: eks-nodegroup
+                  scalingConfig:
+                    desiredSize: 2
+                    maxSize: 2
+                    minSize: 2
+                  subnetSelector:
+                    matchLabels:
+                      network.platform.example.org/type: restapi
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.region
+                toFieldPath: spec.forProvider.region
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.nodeSize
+                toFieldPath: spec.forProvider.instanceTypes[0]
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.nodeCount
+                toFieldPath: spec.forProvider.scalingConfig.desiredSize
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.nodeCount
+                toFieldPath: spec.forProvider.scalingConfig.minSize
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.nodeCount
+                toFieldPath: spec.forProvider.scalingConfig.maxSize
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-nodegroup"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+
+          - name: s3-bucket
+            base:
+              apiVersion: s3.aws.crossplane.io/v1beta1
+              kind: Bucket
+              metadata:
+                labels:
+                  storage.platform.example.org/type: restapi
+              spec:
+                forProvider:
+                  acl: private
+                  locationConstraint: us-east-1
+                  versioningConfiguration:
+                    status: Enabled
+                  serverSideEncryptionConfiguration:
+                    rules:
+                      - applyServerSideEncryptionByDefault:
+                          sseAlgorithm: AES256
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.parameters.region
+                toFieldPath: spec.forProvider.locationConstraint
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                    - fromFieldPath: spec.parameters.s3BucketNameSuffix
+                string:
+                  fmt: "%s-%s"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: ToCompositeFieldPath
+                fromFieldPath: metadata.annotations[crossplane.io/external-name]
+                toFieldPath: status.bucketName
+            connectionDetails:
+              - name: bucketName
+                fromFieldPath: metadata.annotations[crossplane.io/external-name]
+
+          - name: irsa-role
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: Role
+              metadata:
+                labels:
+                  iam.platform.example.org/role: irsa
+              spec:
+                forProvider:
+                  assumeRolePolicyDocument: |
+                    {
+                      "Version": "2012-10-17",
+                      "Statement": [
+                        {
+                          "Effect": "Allow",
+                          "Principal": {
+                            "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/oidc.eks.<REGION>.amazonaws.com/id/<OIDC_ID>"
+                          },
+                          "Action": "sts:AssumeRoleWithWebIdentity",
+                          "Condition": {
+                            "StringEquals": {
+                              "oidc.eks.<REGION>.amazonaws.com/id/<OIDC_ID>:sub": "system:serviceaccount:<NAMESPACE>:<APP_NAME>-sa",
+                              "oidc.eks.<REGION>.amazonaws.com/id/<OIDC_ID>:aud": "sts.amazonaws.com"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  tags:
+                    - key: Name
+                      value: placeholder
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-irsa-role"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-irsa-role"
+                toFieldPath: spec.forProvider.tags[0].value
+              - type: ToCompositeFieldPath
+                fromFieldPath: status.atProvider.arn
+                toFieldPath: status.serviceAccountRoleArn
+            connectionDetails:
+              - name: serviceAccountRoleArn
+                fromFieldPath: status.atProvider.arn
+
+          - name: s3-write-policy
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: Policy
+              metadata:
+                labels:
+                  iam.platform.example.org/policy: s3-write
+              spec:
+                forProvider:
+                  name: placeholder
+                  document: |
+                    {
+                      "Version": "2012-10-17",
+                      "Statement": [
+                        {
+                          "Effect": "Allow",
+                          "Action": [
+                            "s3:PutObject",
+                            "s3:GetObject"
+                          ],
+                          "Resource": "arn:aws:s3:::placeholder/*"
+                        },
+                        {
+                          "Effect": "Allow",
+                          "Action": [
+                            "s3:ListBucket"
+                          ],
+                          "Resource": "arn:aws:s3:::placeholder"
+                        }
+                      ]
+                    }
+                providerConfigRef:
+                  name: default
+            patches:
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-s3-write-policy"
+                toFieldPath: metadata.annotations[crossplane.io/external-name]
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                string:
+                  fmt: "%s-s3-write-policy"
+                toFieldPath: spec.forProvider.name
+              - type: CombineFromComposite
+                combine:
+                  strategy: string
+                  variables:
+                    - fromFieldPath: spec.parameters.appName
+                    - fromFieldPath: spec.parameters.s3BucketNameSuffix
+                string:
+                  fmt: |
+                    {
+                      "Version": "2012-10-17",
+                      "Statement": [
+                        {
+                          "Effect": "Allow",
+                          "Action": [
+                            "s3:PutObject",
+                            "s3:GetObject"
+                          ],
+                          "Resource": "arn:aws:s3:::%s-%s/*"
+                        },
+                        {
+                          "Effect": "Allow",
+                          "Action": [
+                            "s3:ListBucket"
+                          ],
+                          "Resource": "arn:aws:s3:::%s-%s"
+                        }
+                      ]
+                    }
+                toFieldPath: spec.forProvider.document
+
+          - name: irsa-role-s3-policy-attachment
+            base:
+              apiVersion: iam.aws.crossplane.io/v1beta1
+              kind: RolePolicyAttachment
+              spec:
+                forProvider:
+                  policyArnSelector:
+                    matchLabels:
+                      iam.platform.example.org/policy: s3-write
+                  roleNameSelector:
+                    matchLabels:
+                      iam.platform.example.org/role: irsa
+                providerConfigRef:
+                  name: default

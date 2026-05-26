@@ -1,0 +1,85 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: xrestapis.platform.example.org
+spec:
+  group: platform.example.org
+  names:
+    kind: XRestAPI
+    plural: xrestapis
+  claimNames:
+    kind: RestAPI
+    plural: restapis
+  defaultCompositionRef:
+    name: restapi-on-eks-with-s3
+  connectionSecretKeys:
+    - clusterName
+    - bucketName
+    - serviceAccountRoleArn
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                compositionRef:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                writeConnectionSecretToRef:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                parameters:
+                  type: object
+                  properties:
+                    appName:
+                      type: string
+                      pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+                      minLength: 3
+                      maxLength: 32
+                    region:
+                      type: string
+                      default: us-east-1
+                    namespace:
+                      type: string
+                      default: default
+                      pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+                      minLength: 1
+                      maxLength: 63
+                    nodeCount:
+                      type: integer
+                      default: 2
+                      minimum: 1
+                      maximum: 10
+                    nodeSize:
+                      type: string
+                      default: t3.medium
+                    s3BucketNameSuffix:
+                      type: string
+                      default: data
+                      pattern: '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+                      minLength: 3
+                      maxLength: 20
+                  required:
+                    - appName
+              required:
+                - parameters
+            status:
+              type: object
+              properties:
+                clusterName:
+                  type: string
+                bucketName:
+                  type: string
+                serviceAccountRoleArn:
+                  type: string

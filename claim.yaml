@@ -1,0 +1,17 @@
+apiVersion: platform.example.org/v1alpha1
+kind: RestAPI
+metadata:
+  name: my-rest-api
+  namespace: team-a
+spec:
+  compositionRef:
+    name: restapi-on-eks-with-s3
+  writeConnectionSecretToRef:
+    name: my-rest-api-conn
+  parameters:
+    appName: my-rest-api
+    region: us-east-1
+    namespace: team-a
+    nodeCount: 2
+    nodeSize: t3.medium
+    s3BucketNameSuffix: data
